@@ -5,6 +5,12 @@ from pathlib import Path
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _reset_provider_order(monkeypatch):
+    from devbrief.core import summarizer
+    monkeypatch.setattr(summarizer, "_provider_order", list(summarizer.PROVIDERS))
+
+
 def _git(repo: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 
