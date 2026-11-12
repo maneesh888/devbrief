@@ -9,6 +9,14 @@ from typing import Iterator
 # anything the user actually typed (e.g. a tool-use interruption banner).
 _SYSTEM_MARKER_RE = re.compile(r"^\[Request interrupted.*\]$")
 
+# Newer Claude Code versions store typed prompts as plain strings, mixed with
+# system-injected ones: XML-ish wrappers (<command-name>, <local-command-stdout>,
+# <task-notification>, <system-reminder>...) and the compaction continuation summary.
+_SYSTEM_STRING_RE = re.compile(
+    r"^(<(command-name|command-message|local-command-\w+|task-notification|system-reminder)\b"
+    r"|This session is being continued from a previous conversation)"
+)
+
 
 def _lines_for_day(jsonl_files: list[Path], day: date) -> Iterator[dict]:
     """Yields every parsed JSON line (any type) whose timestamp falls on `day`."""
@@ -51,15 +59,18 @@ def extract_day_text(jsonl_files: list[Path], day: date) -> list[dict]:
             continue
 
         content = d.get("message", {}).get("content")
-        if not isinstance(content, list):
-            # Plain-string content is a slash-command literal; skip it.
+        if isinstance(content, str):
+            text = content.strip()
+            if _SYSTEM_STRING_RE.match(text):
+                continue
+        elif isinstance(content, list):
+            text = " ".join(
+                block["text"]
+                for block in content
+                if isinstance(block, dict) and block.get("type") == "text" and block.get("text")
+            ).strip()
+        else:
             continue
-
-        text = " ".join(
-            block["text"]
-            for block in content
-            if isinstance(block, dict) and block.get("type") == "text" and block.get("text")
-        ).strip()
 
         uid = d.get("uuid")
         if not text or (uid and uid in seen_uuids) or _SYSTEM_MARKER_RE.match(text):

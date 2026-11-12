@@ -17,14 +17,31 @@ def test_extract_day_text_picks_matching_day(tmp_path, user_line_factory):
     assert entries[0]["text"] == "worked on feature A"
 
 
-def test_extract_day_text_skips_plain_string_content(tmp_path):
-    f = tmp_path / "session.jsonl"
-    line = {
-        "type": "user", "isMeta": False, "uuid": "u1",
+def _string_line(content, uuid):
+    return {
+        "type": "user", "isMeta": False, "uuid": uuid,
         "timestamp": "2026-01-15T10:00:00Z",
-        "message": {"role": "user", "content": "/clear"},
+        "message": {"role": "user", "content": content},
     }
-    f.write_text(json.dumps(line) + "\n")
+
+
+def test_extract_day_text_keeps_plain_string_prompts(tmp_path):
+    f = tmp_path / "session.jsonl"
+    f.write_text(json.dumps(_string_line("fix the expiry field reset", "u1")) + "\n")
+    entries = transcripts.extract_day_text([f], date(2026, 1, 15))
+    assert [e["text"] for e in entries] == ["fix the expiry field reset"]
+
+
+def test_extract_day_text_skips_system_generated_strings(tmp_path):
+    f = tmp_path / "session.jsonl"
+    contents = [
+        "<command-name>/compact</command-name>\n<command-message>compact</command-message>",
+        "<local-command-stdout>Compacted</local-command-stdout>",
+        "<local-command-caveat>Caveat: ...</local-command-caveat>",
+        "<task-notification><task-id>x</task-id></task-notification>",
+        "This session is being continued from a previous conversation that ran out of context.",
+    ]
+    f.write_text("\n".join(json.dumps(_string_line(c, f"u{i}")) for i, c in enumerate(contents)) + "\n")
     assert transcripts.extract_day_text([f], date(2026, 1, 15)) == []
 
 
