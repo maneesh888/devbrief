@@ -96,6 +96,7 @@ struct MenuContentView: View {
                 .fixedSize()
                 Spacer()
                 Text(enabledSourcesSummary)
+                    .id(enabledSourcesSummary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -172,6 +173,7 @@ struct MenuContentView: View {
                 sourceStates[name] = newValue
                 do {
                     try DevBriefCLI.setSource(name, enabled: newValue)
+                    sourceStates = try DevBriefCLI.listSources()
                 } catch {
                     statusMessage = error.localizedDescription
                 }
