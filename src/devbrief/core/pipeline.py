@@ -1,14 +1,35 @@
-from datetime import date, datetime
+import socket
+import time
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from devbrief.core import checkpoint, gitlog, log_writer, source_config
-from devbrief.core.config import RETENTION_DAYS
+from devbrief.core.config import CATCHUP_DAYS, RETENTION_DAYS
 from devbrief.core.sources import REGISTRY
 from devbrief.core.summarizer import summarize
 
 
 def today_local() -> date:
     return datetime.now().astimezone().date()
+
+
+_PROVIDER_HOSTS = ("api.anthropic.com", "chatgpt.com", "api.github.com")
+
+
+def wait_for_network(timeout: float = 180, interval: float = 5) -> bool:
+    """launchd fires missed jobs right after wake, often before Wi-Fi is back,
+    which makes every provider fail. Wait until any provider host is reachable."""
+    deadline = time.monotonic() + timeout
+    while True:
+        for host in _PROVIDER_HOSTS:
+            try:
+                socket.create_connection((host, 443), timeout=5).close()
+                return True
+            except OSError:
+                pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(interval)
 
 
 def discover_all_sources() -> dict[str, dict[str, list[Path]]]:
@@ -116,6 +137,19 @@ def run_daily(day: date | None = None, project: str | None = None) -> list[dict]
     return [
         generate_brief_for_project(repo_root, day, sources_files)
         for repo_root, sources_files in _resolve_projects(project).items()
+    ]
+
+
+def run_catchup(project: str | None = None, days: int = CATCHUP_DAYS) -> list[dict]:
+    """Processes the last `days` days, oldest first, so the scheduled job
+    retries failed days and covers runs missed while the Mac was asleep.
+    Days already finished in the checkpoint are skipped cheaply."""
+    today = today_local()
+    projects = _resolve_projects(project)
+    return [
+        generate_brief_for_project(repo_root, today - timedelta(days=offset), sources_files)
+        for offset in range(days - 1, -1, -1)
+        for repo_root, sources_files in projects.items()
     ]
 
 

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from devbrief.core import checkpoint
 
@@ -18,6 +18,17 @@ def test_non_generated_status_is_not_processed(monkeypatch, tmp_path):
 
     checkpoint.mark("/repo", day, status="something-else")
     assert checkpoint.is_processed("/repo", day) is False
+
+
+def test_same_day_skip_is_provisional_but_later_skip_is_final(monkeypatch, tmp_path):
+    monkeypatch.setattr(checkpoint, "CHECKPOINT_PATH", tmp_path / "checkpoint.json")
+    today = datetime.now().astimezone().date()
+    yesterday = today - timedelta(days=1)
+
+    checkpoint.mark("/repo", today, status="skipped_no_activity")
+    checkpoint.mark("/repo", yesterday, status="skipped_no_activity")
+    assert checkpoint.is_processed("/repo", today) is False
+    assert checkpoint.is_processed("/repo", yesterday) is True
 
 
 def test_corrupt_checkpoint_treated_as_empty(monkeypatch, tmp_path):

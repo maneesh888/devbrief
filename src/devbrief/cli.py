@@ -11,15 +11,22 @@ def _cmd_generate(args) -> int:
     if args.preview:
         return _cmd_generate_preview(args, day)
     try:
-        results = pipeline.run_daily(day=day, project=args.project or None)
+        if args.date:
+            results = pipeline.run_daily(day=day, project=args.project or None)
+        else:
+            if not pipeline.wait_for_network():
+                print("devbrief: network still unreachable; trying anyway", file=sys.stderr)
+            results = pipeline.run_catchup(project=args.project or None)
     except Exception as e:
         print(f"devbrief: orchestration failed: {e}", file=sys.stderr)
         return 1
     for r in results:
-        print(f"{r['repo_root']}: {r['status']}")
+        if r["status"] != "already_processed":
+            print(f"{r['date']} {r['repo_root']}: {r['status']}")
     # Per-project failures (status == "error") are captured in the checkpoint
-    # and auto-retried next run; they don't fail the process, so one bad repo
-    # never blocks launchd from considering the whole job successful.
+    # and retried by the next date-less run's catch-up window; they don't fail
+    # the process, so one bad repo never blocks launchd from considering the
+    # whole job successful.
     return 0
 
 
@@ -98,7 +105,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Generate dev-work briefs from git + Claude Code history")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_generate = sub.add_parser("generate", help="Generate today's (or a given day's) briefs")
+    p_generate = sub.add_parser("generate", help="Generate briefs for the last 7 days not yet done (or a given --date)")
     p_generate.add_argument("--date", default="", help="YYYY-MM-DD, defaults to today (local time)")
     p_generate.add_argument("--project", default="", help="Absolute repo path or basename; empty = all discovered projects")
     p_generate.add_argument("--preview", action="store_true", help="Dry run: print the brief(s) without saving to the log or checkpoint")

@@ -1,29 +1,41 @@
 # devbrief
 
 Generates short, pasteable daily timesheet briefs by correlating git commit
-history with Claude Code session transcripts, one brief per (project, day).
+history with AI-assistant session transcripts (Claude Code, Codex, Copilot),
+one brief per (project, day). Days with no real work are skipped.
+
+![devbrief menu-bar app](docs/menubar.png)
 
 ## How it works
 
-- **Project discovery**: every Claude Code session transcript under
-  `~/.claude/projects/*/*.jsonl` carries a `cwd` field. Any `cwd` whose nearest
-  ancestor contains a `.git` entry is treated as a tracked project — no manual
-  config list.
-- **No API key.** Summarization shells out to the `claude` CLI in headless
-  mode (`claude -p ...`), which uses your existing Claude Code login — no
-  `ANTHROPIC_API_KEY` to manage, as long as that variable isn't set in the
-  process environment (it would take precedence over the stored login if it
-  were).
+- **Project discovery**: every session transcript from an enabled source
+  (Claude Code under `~/.claude/projects/*/*.jsonl`, plus Codex and Copilot)
+  carries a `cwd` field. Any `cwd` whose nearest ancestor contains a `.git`
+  entry is treated as a tracked project — no manual config list. Sources can
+  be switched on or off individually (see `devbrief sources` below).
+- **No API key.** Summarization shells out to an AI CLI you're already
+  signed in to: **Codex** first, then **GitHub Copilot CLI**, then **Claude
+  Code** (`claude -p`, Haiku). If a provider is missing, unavailable, out of
+  quota, has a subscription or billing error, times out, or returns nothing,
+  the next one is tried. Set `DEVBRIEF_PROVIDERS` (e.g. `copilot,codex`) to
+  change the order; providers left out are not used. For Claude, make sure
+  `ANTHROPIC_API_KEY` isn't set in the process environment (it would take
+  precedence over the stored login).
+  Each provider receives the same prompt and work evidence. A successful
+  `NO_WORK` response skips the day without trying another provider.
 - **Per (project, day)**: pulls that day's git commits (`git log --all
   --since/--until`, filtered to the repo's own `git config user.email`) and
   that day's user-authored transcript text (system-generated markers like
   `[Request interrupted by user for tool use]` are filtered out), then makes
-  one `claude -p` call (Haiku) to produce a 2-4 sentence first-person
-  paragraph.
-- **Output**: appended to `~/.devbrief/devbrief.log` (never rewritten, except
-  when pruning). State/idempotency tracked in `~/.devbrief/checkpoint.json`.
+  one summarization call (with the fallback above) to produce short
+  timesheet bullet entries. The prompt can be overridden at runtime (see below).
+- **Output**: written to `~/.devbrief/devbrief.log`, newest brief first.
+  State/idempotency tracked in `~/.devbrief/checkpoint.json`.
 - **Automatic trigger**: a `launchd` job (see `launchd/`) runs `devbrief
-  generate` daily.
+  generate` daily. Without `--date`, it catches up on the last 7 days:
+  days that failed (e.g. every provider was unavailable) or were missed
+  while the Mac was asleep are retried, and a "no activity" result recorded
+  on the same day is re-checked later so evening work isn't lost.
 
 ### A `claude` CLI gotcha discovered while building this
 
@@ -52,6 +64,20 @@ back to `~/.local/bin/claude`. `launchd` jobs don't inherit your shell's
 `PATH`, so if your `claude` binary lives somewhere else, set
 `DEVBRIEF_CLAUDE_BIN` in the plist's `EnvironmentVariables`.
 
+Install and sign in to `codex` and/or the standalone `copilot`
+CLI. Set `DEVBRIEF_CODEX_BIN` or `DEVBRIEF_COPILOT_BIN` if needed. Both are
+located through `PATH`, `~/.local/bin`, `/opt/homebrew/bin`, and `/usr/local/bin`;
+Codex also checks the bundled CLI in the Codex and ChatGPT macOS apps.
+Copilot runs with tools disabled because all evidence is supplied in the prompt.
+The **Sources** switches control transcript collection independently of which
+CLI generates the brief. If every available provider fails, the error records
+each failure and the project/day remains retryable on the next run. Fallback
+failures are also written to stderr (the scheduled job's `launchd.err.log`).
+Within one run, a provider that fails is moved to the back of the queue, so
+later projects go straight to a working CLI. Before a date-less `generate`
+(the scheduled job), devbrief waits up to 3 minutes for the network, since
+launchd often fires a missed job right after wake, before Wi-Fi is back.
+
 ### Install the scheduled job (manual, one-time)
 
 ```bash
@@ -68,9 +94,17 @@ the right time.
 ## Menu-bar app (macOS)
 
 `DevBriefMenuBar/` is a native SwiftUI menu-bar app that drives the CLI:
-generate a date range (or preview it without saving), toggle the daily job,
-launch at login, per-source tracking, edit the prompt, and browse recent
-entries.
+
+- **From / To** date range and a **Generate** button.
+- **Preview only**: runs the range as a dry run and opens the result in a
+  temporary `.log` file that deletes itself afterwards; nothing is saved to
+  the log or checkpoint.
+- **Daily automatic run** toggle for the `launchd` job.
+- **Launch at login** toggle.
+- **Sources** menu to turn Claude Code, Codex and Copilot tracking on or off.
+- **Recent entries**: a fixed-height, scrollable list grouped by day.
+- **Open Log File**, **Edit Prompt…** (in-app editor for the summary prompt),
+  **Clear All Data**, and **Quit**.
 
 Download `DevBriefMenuBar.zip` from the latest GitHub release, unzip, and move
 it to `/Applications`. The release is ad-hoc signed, so on first launch
@@ -84,20 +118,30 @@ Xcode and run the `DevBriefMenuBar` scheme.
 ## Manual use
 
 ```bash
-.venv/bin/devbrief generate                       # today, all tracked projects
+.venv/bin/devbrief generate                       # last 7 days not yet done, all tracked projects
 .venv/bin/devbrief generate --date 2026-10-15 --project my-app
+.venv/bin/devbrief generate --preview              # dry run: print, don't save
 .venv/bin/devbrief log                             # view recent entries
 .venv/bin/devbrief log --project my-app --since 2026-10-01
 .venv/bin/devbrief projects                        # list tracked projects
+.venv/bin/devbrief sources list                    # which AI tools are read
+.venv/bin/devbrief sources set codex off           # claude_code | codex | copilot
+.venv/bin/devbrief prompt                          # print the built-in summary prompt
 .venv/bin/devbrief clear                           # wipe log + checkpoint (asks to confirm)
 ```
 
 ## Tests
 
 ```bash
-.venv/bin/pytest              # isolated unit + pipeline tests (claude CLI is mocked)
+.venv/bin/pytest -m "not integration"  # isolated unit + pipeline tests (provider CLIs are mocked)
 .venv/bin/pytest -m integration   # also reads REAL ~/.claude/projects state
 ```
+
+### Custom summary prompt
+
+`devbrief prompt` prints the built-in prompt. To override it, save your own
+text to `~/.devbrief/prompt_override.txt` (or use **Edit Prompt…** in the
+menu-bar app); it is picked up on the next run.
 
 Retention: every `generate` run also auto-prunes log entries older than 180
 days as a safety net.

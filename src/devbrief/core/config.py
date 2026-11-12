@@ -7,3 +7,4 @@ PROMPT_PATH = STATE_DIR / "prompt_override.txt"
 SOURCES_PATH = STATE_DIR / "sources.json"
 
 RETENTION_DAYS = 180
+CATCHUP_DAYS = 7
