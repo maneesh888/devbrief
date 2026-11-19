@@ -19,6 +19,23 @@ def test_nearest_git_root_finds_worktree_file_style_git(tmp_path):
     assert discovery.nearest_git_root(repo) == repo
 
 
+def test_nearest_git_root_maps_linked_worktree_to_main_repo(tmp_path, fake_repo):
+    import subprocess
+    worktree = tmp_path / "agent-worktrees" / "wt1"
+    subprocess.run(["git", "-C", str(fake_repo), "worktree", "add", "-q", str(worktree)],
+                   check=True, capture_output=True)
+    (worktree / "src").mkdir()
+    assert discovery.nearest_git_root(worktree / "src") == fake_repo
+
+
+def test_nearest_git_root_keeps_submodule_as_its_own_repo(tmp_path):
+    sub = tmp_path / "main" / "libs" / "sub"
+    sub.mkdir(parents=True)
+    (tmp_path / "main" / ".git" / "modules" / "sub").mkdir(parents=True)
+    (sub / ".git").write_text("gitdir: ../../.git/modules/sub\n")
+    assert discovery.nearest_git_root(sub) == sub
+
+
 def test_nearest_git_root_returns_none_when_no_git(tmp_path):
     plain = tmp_path / "plain"
     plain.mkdir()

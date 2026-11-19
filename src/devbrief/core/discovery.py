@@ -26,12 +26,33 @@ def _find_cwd(jsonl_files: list[Path]) -> str | None:
 
 
 def nearest_git_root(path: Path) -> Path | None:
-    """Walks up from `path` looking for a `.git` entry (file or directory —
-    a git worktree checkout has `.git` as a file, not a directory)."""
+    """Walks up from `path` looking for a `.git` entry (file or directory).
+    A linked worktree (`.git` file pointing at `<main>/.git/worktrees/<name>`)
+    resolves to its main repository, so sessions run in agent worktrees count
+    toward the real project instead of duplicating its commits."""
     for candidate in (path, *path.parents):
         if (candidate / ".git").exists():
-            return candidate
+            return _main_worktree(candidate) or candidate
     return None
+
+
+def _main_worktree(root: Path) -> Path | None:
+    git_file = root / ".git"
+    if not git_file.is_file():
+        return None
+    try:
+        first = git_file.read_text().splitlines()[0]
+    except (OSError, IndexError):
+        return None
+    if not first.startswith("gitdir:"):
+        return None
+    gitdir = Path(first.split(":", 1)[1].strip())
+    if not gitdir.is_absolute():
+        gitdir = (root / gitdir).resolve()
+    if gitdir.parent.name != "worktrees" or gitdir.parent.parent.name != ".git":
+        return None  # e.g. a submodule (`.git/modules/...`), which is its own repo
+    main = gitdir.parent.parent.parent
+    return main if (main / ".git").is_dir() else None
 
 
 def discover_projects() -> dict[str, list[Path]]:
