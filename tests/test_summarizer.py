@@ -452,3 +452,43 @@ def test_first_executable_skips_non_executable_files_and_directories(tmp_path):
     file = tmp_path / "not-executable"
     file.write_text("contents")
     assert summarizer._first_executable([tmp_path / "missing", tmp_path, file]) is None
+
+
+def _capture_prompt(monkeypatch):
+    captured = {}
+
+    def fake_run(cmd, **kwargs):
+        captured["prompt"] = cmd[cmd.index("-p") + 1]
+        return subprocess.CompletedProcess(cmd, 0, stdout=_claude_result("- Did work."), stderr="")
+
+    monkeypatch.setattr(summarizer.subprocess, "run", fake_run)
+    monkeypatch.setattr(summarizer, "_resolve_claude_bin", lambda: "/fake/bin/claude")
+    return captured
+
+
+def test_prompt_drops_merges_and_keeps_commit_reasons_with_times(monkeypatch):
+    captured = _capture_prompt(monkeypatch)
+    commits = [
+        {"subject": "Merge branch 'develop' into feature", "date": "2026-11-13T09:00:00+04:00", "body": ""},
+        {"subject": "Revert \"Show balance first\"", "date": "2026-11-13T16:42:10+04:00",
+         "body": "This reverts commit abc123.\n\nBusiness asked to keep due date first.\n\nCo-authored-by: X <x@y>"},
+    ]
+    summarizer.summarize("repo", commits, [])
+
+    prompt = captured["prompt"]
+    assert "Merge branch" not in prompt
+    assert "- 16:42 Revert \"Show balance first\" (Business asked to keep due date first.)" in prompt
+    assert "Co-authored-by" not in prompt and "This reverts commit" not in prompt
+
+
+def test_prompt_samples_messages_across_whole_day(monkeypatch):
+    from datetime import datetime, timedelta
+    captured = _capture_prompt(monkeypatch)
+    start = datetime(2026, 11, 13, 8, 0)
+    messages = [{"text": f"msg-{i:03d}", "time": start + timedelta(minutes=5 * i)} for i in range(200)]
+    summarizer.summarize("repo", [], messages)
+
+    prompt = captured["prompt"]
+    assert prompt.count("msg-") == summarizer.MAX_MESSAGES
+    assert "- 08:00 msg-000" in prompt
+    assert "msg-19" in prompt  # evening messages are no longer cut off

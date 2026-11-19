@@ -35,3 +35,18 @@ def test_commits_for_day_dedupes_by_hash(fake_repo):
     commits = gitlog.commits_for_day(str(fake_repo), date.today())
     hashes = [c["hash"] for c in commits]
     assert len(hashes) == len(set(hashes))
+
+
+def test_commits_for_day_excludes_merge_commits(fake_repo):
+    _git(fake_repo, "checkout", "-q", "-b", "feature")
+    (fake_repo / "f.txt").write_text("x\n")
+    _git(fake_repo, "add", "f.txt")
+    _git(fake_repo, "commit", "-q", "-m", "Add feature")
+    _git(fake_repo, "checkout", "-q", "-")
+    (fake_repo / "g.txt").write_text("y\n")
+    _git(fake_repo, "add", "g.txt")
+    _git(fake_repo, "commit", "-q", "-m", "Main work")
+    _git(fake_repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'feature'", "feature")
+
+    subjects = {c["subject"] for c in gitlog.commits_for_day(str(fake_repo), date.today())}
+    assert subjects == {"Initial commit", "Add feature", "Main work"}

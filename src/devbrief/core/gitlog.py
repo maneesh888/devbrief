@@ -24,7 +24,7 @@ def commits_for_day(repo_root: str, day: date) -> list[dict]:
     until = f"{(day + timedelta(days=1)).isoformat()} 00:00:00"
 
     cmd = [
-        "git", "-C", repo_root, "log", "--all",
+        "git", "-C", repo_root, "log", "--all", "--no-merges",
         "--since", since, "--until", until, "--date=iso-local",
         f"--pretty=format:%H{_UNIT_SEP}%ad{_UNIT_SEP}%s{_UNIT_SEP}%b{_RECORD_SEP}",
     ]

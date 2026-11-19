@@ -1,6 +1,7 @@
 import getpass
 import json
 import logging
+import re
 import os
 import shutil
 import subprocess
@@ -10,7 +11,8 @@ from pathlib import Path
 from . import config
 
 MODEL = "haiku"
-MAX_MESSAGES = 40
+MAX_MESSAGES = 80
+MAX_COMMIT_BODY_CHARS = 200
 MAX_MESSAGE_CHARS = 300
 TIMEOUT_SECONDS = 60
 NO_WORK_MARKER = "NO_WORK"
@@ -34,26 +36,37 @@ DEFAULT_SYSTEM_PROMPT = (
     "the commits and session notes given. Describe only what they show. The date "
     "heading is added separately, so do not write one.\n\n"
     "Format:\n"
-    "- About six lines, each starting with '- ' (no numbers). Use fewer when the "
-    "evidence is thin; merge near-duplicates rather than padding.\n"
-    "- Each line is one short sentence that can stand alone as a record "
-    "Description, so the day can be split into morning and evening sessions.\n"
-    "- Cover what was built, tested, verified or reviewed, including testing of "
-    "backend APIs where that happened.\n\n"
+    "- One line per distinct piece of work, each starting with '- ' (no numbers or "
+    "times). A full day usually needs 8-12 lines; use fewer only when the evidence "
+    "is thin. Merge true duplicates, but keep separate steps of a task separate.\n"
+    "- Order the lines chronologically from morning to evening using the times "
+    "given, and cover the whole day, not just the start.\n"
+    "- Each line is one sentence that can stand alone as a record Description and "
+    "names the specific screen, feature, API or component involved.\n"
+    "- When the evidence shows why something changed, say so in the same line: a "
+    "change that was reverted or redone and why, an updated or clarified "
+    "requirement, a defect found during testing, or a review comment addressed. "
+    "For example: 'Reworked the profile header layout after the requirement "
+    "changed to show the company name first.'\n"
+    "- Cover what was built, fixed, tested, verified or reviewed, including testing "
+    "of backend APIs where that happened.\n\n"
     "Style rules:\n"
     "- Explain the work only. Write positive, factual statements in past tense.\n"
     "- No negative or filler statements such as 'nothing else was done', 'no "
     "changes finished', 'not completed', and no blockers.\n"
+    "- Leave out version-control housekeeping: merging, rebasing, cherry-picking, "
+    "committing, pushing, branch creation or cleanup, pull requests and resolving "
+    "merge conflicts. Describe the code change itself instead.\n"
     "- Don't mention AI tools, agents, assistants, prompts, skills or workflows built "
     "around them. If a commit is about such tooling, describe it as development "
     "process or tooling improvements. Don't add verification steps the commits or "
     "session notes don't show.\n"
     "- The session notes are the developer's own chat messages. Use them only as "
-    "evidence of work actually carried out. When there are no commits, messages "
-    "that direct a change (fix, add, update, correct a defect, adjust behaviour) "
-    "show that work happened that day; describe it as completed work. Pure "
-    "questions, requests for information, comparisons, explanations and plans are "
-    "not work done; leave them out.\n"
+    "evidence of work actually carried out. Messages that direct a change (fix, add, "
+    "update, revert, correct a defect, adjust behaviour) show that work happened; "
+    "describe it as completed work. Pure questions, requests for information, "
+    "comparisons, explanations and plans are not work done on their own, but they "
+    "can explain why a later change was made.\n"
     "- Output only the lines, with no headline, heading or closing summary.\n"
     "- If the evidence shows no concrete work carried out, output exactly "
     f"{NO_WORK_MARKER} and nothing else, with no explanation."
@@ -128,13 +141,47 @@ def _build_env() -> dict:
     return env
 
 
+_MERGE_RE = re.compile(r"^Merge (branch|pull request|remote-tracking branch|tag|commit)\b")
+_TRAILER_RE = re.compile(r"^[A-Za-z][\w-]*-by: ")
+_REVERT_BODY_RE = re.compile(r"^This reverts commit [0-9a-f]+\.?$")
+
+
+def _is_merge(commit: dict) -> bool:
+    return bool(_MERGE_RE.match(commit.get("subject", "")))
+
+
+def _commit_line(commit: dict) -> str:
+    """Time, subject and the body's first lines: bodies often carry the reason
+    for a change (e.g. why it was reverted), which the brief should mention."""
+    when = commit.get("date") or ""
+    clock = f"{when[11:16]} " if len(when) >= 16 else ""
+    body = " ".join(
+        line.strip() for line in (commit.get("body") or "").splitlines()
+        if line.strip() and not _REVERT_BODY_RE.match(line.strip()) and not _TRAILER_RE.match(line.strip())
+    )
+    detail = f" ({body[:MAX_COMMIT_BODY_CHARS]})" if body else ""
+    return f"- {clock}{commit['subject']}{detail}"
+
+
+def _clock(when) -> str:
+    return f"{when:%H:%M} " if hasattr(when, "strftime") else ""
+
+
+def _spread(items: list, limit: int) -> list:
+    """Evenly samples a long day so evening messages aren't cut off."""
+    if len(items) <= limit:
+        return items
+    step = len(items) / limit
+    return [items[int(i * step)] for i in range(limit)]
+
+
 def summarize(repo_name: str, commits: list[dict], messages: list[dict], branch: str | None = None) -> str:
     """Try Codex, Copilot, then Claude (or DEVBRIEF_PROVIDERS) using their existing CLI logins.
     Missing CLIs, usage/auth errors, timeouts and empty output trigger fallback.
     Returns "" only when a provider successfully reports NO_WORK."""
-    commit_lines = "\n".join(f"- {c['subject']}" for c in commits) or "(no commits)"
+    commit_lines = "\n".join(_commit_line(c) for c in commits if not _is_merge(c)) or "(no commits)"
     msg_lines = "\n".join(
-        f"- {m['text'][:MAX_MESSAGE_CHARS]}" for m in messages[:MAX_MESSAGES]
+        f"- {_clock(m.get('time'))}{m['text'][:MAX_MESSAGE_CHARS]}" for m in _spread(messages, MAX_MESSAGES)
     ) or "(no recorded messages)"
     branch_line = f"Branch: {branch}\n\n" if branch else ""
 

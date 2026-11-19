@@ -9,10 +9,12 @@ one brief per (project, day). Days with no real work are skipped.
 ## How it works
 
 - **Project discovery**: every session transcript from an enabled source
-  (Claude Code under `~/.claude/projects/*/*.jsonl`, plus Codex and Copilot)
-  carries a `cwd` field. Any `cwd` whose nearest ancestor contains a `.git`
-  entry is treated as a tracked project — no manual config list. Sources can
-  be switched on or off individually (see `devbrief sources` below).
+  (Claude Code under `~/.claude/projects/*/*.jsonl`, Codex, and Copilot —
+  both VS Code Copilot Chat and Copilot CLI under `~/.copilot/session-state`)
+  carries a working directory. Any directory whose nearest ancestor contains a
+  `.git` entry is treated as a tracked project — no manual config list. Linked
+  git worktrees (e.g. agent worktrees) count toward their main repository.
+  Sources can be switched on or off individually (see `devbrief sources` below).
 - **No API key.** Summarization shells out to an AI CLI you're already
   signed in to: **Codex** first, then **GitHub Copilot CLI**, then **Claude
   Code** (`claude -p`, Haiku). If a provider is missing, unavailable, out of
@@ -24,11 +26,18 @@ one brief per (project, day). Days with no real work are skipped.
   Each provider receives the same prompt and work evidence. A successful
   `NO_WORK` response skips the day without trying another provider.
 - **Per (project, day)**: pulls that day's git commits (`git log --all
-  --since/--until`, filtered to the repo's own `git config user.email`) and
-  that day's user-authored transcript text (system-generated markers like
-  `[Request interrupted by user for tool use]` are filtered out), then makes
-  one summarization call (with the fallback above) to produce short
-  timesheet bullet entries. The prompt can be overridden at runtime (see below).
+  --no-merges --since/--until`, filtered to the repo's own `git config
+  user.email`) and that day's user-authored transcript text (system-generated
+  markers like `[Request interrupted by user for tool use]` are filtered out),
+  then makes one summarization call (with the fallback above). Evidence is
+  time-stamped; commit bodies are included because they often explain a
+  revert or changed requirement, and on busy days messages are sampled evenly
+  across the day (up to 80) so evening work isn't cut off.
+- **Brief style**: roughly 8–12 timesheet lines in morning-to-evening order,
+  each naming the specific feature and, when the evidence shows it, why the
+  change happened (reverted, requirement updated, defect found in testing).
+  Merges, commits, pushes, branches and PRs are left out. The prompt can be
+  overridden at runtime (see below).
 - **Output**: written to `~/.devbrief/devbrief.log`, newest brief first.
   State/idempotency tracked in `~/.devbrief/checkpoint.json`.
 - **Automatic trigger**: a `launchd` job (see `launchd/`) runs `devbrief
