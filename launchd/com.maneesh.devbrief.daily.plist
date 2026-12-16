@@ -20,6 +20,11 @@
     <string>__HOME__/.devbrief/launchd.out.log</string>
     <key>StandardErrorPath</key>
     <string>__HOME__/.devbrief/launchd.err.log</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:__HOME__/.local/bin</string>
+    </dict>
     <key>RunAtLoad</key>
     <false/>
 </dict>

@@ -22,39 +22,49 @@ def _lines_for_day(jsonl_files: list[Path], day: date) -> Iterator[dict]:
     """Yields every parsed JSON line (any type) whose timestamp falls on `day`."""
     for f in jsonl_files:
         try:
-            lines = f.open().readlines()
+            # A file last modified before `day` can't contain lines from `day`.
+            if datetime.fromtimestamp(f.stat().st_mtime).date() < day:
+                continue
+            fh = f.open()
         except OSError:
             continue
-        for raw in lines:
-            raw = raw.strip()
-            if not raw:
-                continue
-            try:
-                d = json.loads(raw)
-            except json.JSONDecodeError:
-                continue
+        with fh:
+            for raw in fh:
+                raw = raw.strip()
+                if not raw:
+                    continue
+                try:
+                    d = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(d, dict):
+                    continue
 
-            ts = d.get("timestamp")
-            if not ts:
-                continue
-            try:
-                local_dt = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone()
-            except ValueError:
-                continue
-            if local_dt.date() != day:
-                continue
+                ts = d.get("timestamp")
+                if not ts:
+                    continue
+                try:
+                    local_dt = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone()
+                except ValueError:
+                    continue
+                if local_dt.date() != day:
+                    continue
 
-            d["_local_dt"] = local_dt
-            yield d
+                d["_local_dt"] = local_dt
+                yield d
 
 
-def extract_day_text(jsonl_files: list[Path], day: date) -> list[dict]:
+def extract_day(jsonl_files: list[Path], day: date) -> tuple[list[dict], str | None]:
     """Merges this repo's own user-authored transcript text for one local
-    calendar day, across all of its session files, deduped by message uuid."""
+    calendar day, across all of its session files, deduped by message uuid,
+    plus the most common `gitBranch` that day, in a single pass."""
     entries: list[dict] = []
     seen_uuids: set[str] = set()
+    branches: Counter = Counter()
 
     for d in _lines_for_day(jsonl_files, day):
+        if d.get("gitBranch"):
+            branches[d["gitBranch"]] += 1
         if d.get("type") != "user" or d.get("isMeta"):
             continue
 
@@ -80,14 +90,16 @@ def extract_day_text(jsonl_files: list[Path], day: date) -> list[dict]:
         entries.append({"time": d["_local_dt"], "text": text})
 
     entries.sort(key=lambda e: e["time"])
-    return entries
+    branch = branches.most_common(1)[0][0] if branches else None
+    return entries, branch
+
+
+def extract_day_text(jsonl_files: list[Path], day: date) -> list[dict]:
+    return extract_day(jsonl_files, day)[0]
 
 
 def dominant_branch(jsonl_files: list[Path], day: date) -> str | None:
     """The most common `gitBranch` value across that day's transcript lines —
     a cheap, honest signal of what initiative/branch the work belongs to,
     for the summarizer to use as framing context (never invented)."""
-    counts = Counter(
-        d["gitBranch"] for d in _lines_for_day(jsonl_files, day) if d.get("gitBranch")
-    )
-    return counts.most_common(1)[0][0] if counts else None
+    return extract_day(jsonl_files, day)[1]

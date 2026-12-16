@@ -207,6 +207,7 @@ struct MenuContentView: View {
         statusMessage = nil
         DispatchQueue.global(qos: .userInitiated).async {
             var collectedPreviewEntries: [LogEntry] = []
+            var failures: [String] = []
             for (index, day) in days.enumerated() {
                 let dateString = Self.isoFormatter.string(from: day)
                 do {
@@ -216,12 +217,7 @@ struct MenuContentView: View {
                         _ = try DevBriefCLI.generate(date: dateString)
                     }
                 } catch {
-                    DispatchQueue.main.async {
-                        isGenerating = false
-                        generateProgress = nil
-                        statusMessage = error.localizedDescription
-                    }
-                    return
+                    failures.append("\(dateString): \(error.localizedDescription)")
                 }
                 DispatchQueue.main.async {
                     generateProgress = (index + 1, days.count)
@@ -230,15 +226,24 @@ struct MenuContentView: View {
             DispatchQueue.main.async {
                 isGenerating = false
                 generateProgress = nil
+                var message: String? = nil
+                if !failures.isEmpty {
+                    message = "\(failures.count) of \(days.count) days failed: "
+                        + failures.joined(separator: "; ")
+                }
                 if preview {
-                    do {
-                        try PreviewFile.open(collectedPreviewEntries)
-                    } catch {
-                        statusMessage = error.localizedDescription
+                    if !collectedPreviewEntries.isEmpty || failures.isEmpty {
+                        do {
+                            try PreviewFile.open(collectedPreviewEntries)
+                        } catch {
+                            message = error.localizedDescription
+                        }
                     }
                 } else {
                     refresh()
                 }
+                // refresh() may clear statusMessage, so set ours afterwards.
+                if let message { statusMessage = message }
             }
         }
     }

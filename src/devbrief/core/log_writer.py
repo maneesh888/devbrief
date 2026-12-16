@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from devbrief.core.config import LOG_PATH
+from devbrief.core.locking import atomic_write_text, state_lock
 
 _HEADER_RE = re.compile(r"^=== (\d{4}-\d{2}-\d{2}) \| (.+?) \| (.+?) ===$")
 
@@ -24,10 +25,10 @@ def append(repo_root: str, day: date, paragraph: str) -> None:
     """Despite the name (kept for API stability), this prepends: the newest
     entry is written first so opening devbrief.log directly shows the latest
     brief at the top, without having to scroll to the bottom."""
-    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     new_entry = _header(repo_root, day) + "\n" + paragraph.strip() + "\n\n"
-    existing = LOG_PATH.read_text() if LOG_PATH.exists() else ""
-    LOG_PATH.write_text(new_entry + existing)
+    with state_lock():
+        existing = LOG_PATH.read_text() if LOG_PATH.exists() else ""
+        atomic_write_text(LOG_PATH, new_entry + existing)
 
 
 def read_all() -> list[LogEntry]:
@@ -68,26 +69,24 @@ def read_filtered(project: str | None = None, since: date | None = None, limit: 
 
 def _rewrite(entries: list[LogEntry]) -> None:
     """Keeps the same newest-first order `append` writes, so a prune never
-    flips the file's order back to oldest-first."""
-    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    flips the file's order back to oldest-first. Caller must hold state_lock."""
     entries.sort(key=lambda e: e.entry_date, reverse=True)
-    with LOG_PATH.open("w") as f:
-        for e in entries:
-            f.write(_header(e.repo_root, e.entry_date) + "\n")
-            f.write(e.text + "\n\n")
+    chunks = [_header(e.repo_root, e.entry_date) + "\n" + e.text + "\n\n" for e in entries]
+    atomic_write_text(LOG_PATH, "".join(chunks))
 
 
 def prune_older_than(retention_days: int) -> int:
     """Removes log entries older than `retention_days`. Returns the count removed."""
-    if not LOG_PATH.exists():
-        return 0
     cutoff = date.today() - timedelta(days=retention_days)
-    entries = read_all()
-    kept = [e for e in entries if e.entry_date >= cutoff]
-    removed = len(entries) - len(kept)
-    if removed:
-        _rewrite(kept)
-    return removed
+    with state_lock():
+        if not LOG_PATH.exists():
+            return 0
+        entries = read_all()
+        kept = [e for e in entries if e.entry_date >= cutoff]
+        removed = len(entries) - len(kept)
+        if removed:
+            _rewrite(kept)
+        return removed
 
 
 def clear_all() -> None:

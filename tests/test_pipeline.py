@@ -119,8 +119,8 @@ def test_merges_messages_across_multiple_sources(monkeypatch, tmp_path):
     today = pipeline.today_local()
     monkeypatch.setattr(pipeline.gitlog, "commits_for_day", lambda repo, day: [])
     monkeypatch.setattr(
-        pipeline.REGISTRY["claude_code"], "extract_day_text",
-        lambda files, day: [{"text": "from claude", "time": 2}],
+        pipeline.REGISTRY["claude_code"], "extract_day",
+        lambda files, day: ([{"text": "from claude", "time": 2}], None),
     )
     monkeypatch.setattr(
         pipeline.REGISTRY["codex"], "extract_day_text",

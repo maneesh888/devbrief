@@ -94,19 +94,22 @@ def _vscode_requests(f: Path) -> list[dict]:
             return []
     requests: list[dict] = []
     try:
-        lines = f.read_text().splitlines()
+        fh = f.open()
     except OSError:
         return []
-    for line in lines:
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if record.get("kind") == 0:
-            requests.extend((record.get("v") or {}).get("requests") or [])
-        elif record.get("kind") == 2 and record.get("k") == ["requests"]:
-            value = record.get("v")
-            requests.extend(value if isinstance(value, list) else [value])
+    with fh:
+        for line in fh:
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(record, dict):
+                continue
+            if record.get("kind") == 0:
+                requests.extend((record.get("v") or {}).get("requests") or [])
+            elif record.get("kind") == 2 and record.get("k") == ["requests"]:
+                value = record.get("v")
+                requests.extend(value if isinstance(value, list) else [value])
     return [r for r in requests if isinstance(r, dict)]
 
 

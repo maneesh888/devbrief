@@ -21,33 +21,36 @@ enum LaunchAgentController {
         NSHomeDirectory() + "/Library/LaunchAgents/\(label).plist"
     }
 
-    static func isLoaded() -> Bool {
+    private static var domain: String { "gui/\(getuid())" }
+
+    private static func launchctl(_ args: [String]) throws -> (status: Int32, err: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        process.arguments = ["list", label]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
-        guard (try? process.run()) != nil else { return false }
-        process.waitUntilExit()
-        return process.terminationStatus == 0
+        process.arguments = args
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
+        try process.run()
+        let (_, errData) = DevBriefCLI.drain(process, outPipe, errPipe)
+        return (process.terminationStatus, String(data: errData, encoding: .utf8) ?? "")
+    }
+
+    static func isLoaded() -> Bool {
+        guard let result = try? launchctl(["print", "\(domain)/\(label)"]) else { return false }
+        return result.status == 0
     }
 
     static func setLoaded(_ loaded: Bool) throws {
         guard FileManager.default.fileExists(atPath: plistPath) else {
             throw LaunchAgentError.plistMissing
         }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        process.arguments = [loaded ? "load" : "unload", plistPath]
-        let errPipe = Pipe()
-        process.standardError = errPipe
-
-        try process.run()
-        process.waitUntilExit()
-
-        guard process.terminationStatus == 0 else {
-            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-            throw LaunchAgentError.commandFailed(String(data: errData, encoding: .utf8) ?? "")
+        let args = loaded
+            ? ["bootstrap", domain, plistPath]
+            : ["bootout", "\(domain)/\(label)"]
+        let result = try launchctl(args)
+        guard result.status == 0 else {
+            throw LaunchAgentError.commandFailed(result.err)
         }
     }
 }

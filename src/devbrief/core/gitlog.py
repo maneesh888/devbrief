@@ -1,3 +1,4 @@
+import re
 import subprocess
 from datetime import date, timedelta
 
@@ -11,15 +12,19 @@ def _resolve_author_email(repo_root: str) -> str | None:
     try:
         out = subprocess.run(
             ["git", "-C", repo_root, "config", "user.email"],
-            capture_output=True, text=True, check=True,
+            capture_output=True, text=True, check=True, timeout=30,
         ).stdout.strip()
         return out or None
-    except subprocess.CalledProcessError:
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
         return None
 
 
 def commits_for_day(repo_root: str, day: date) -> list[dict]:
     email = _resolve_author_email(repo_root)
+    if not email:
+        # Without an identity we can't tell which commits are the user's;
+        # returning everyone's would put others' work in the brief.
+        return []
     since = f"{day.isoformat()} 00:00:00"
     until = f"{(day + timedelta(days=1)).isoformat()} 00:00:00"
 
@@ -28,12 +33,11 @@ def commits_for_day(repo_root: str, day: date) -> list[dict]:
         "--since", since, "--until", until, "--date=iso-local",
         f"--pretty=format:%H{_UNIT_SEP}%ad{_UNIT_SEP}%s{_UNIT_SEP}%b{_RECORD_SEP}",
     ]
-    if email:
-        cmd[4:4] = ["--author", email]
+    cmd[4:4] = ["--author", f"<{re.escape(email)}>"]
 
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
-    except subprocess.CalledProcessError:
+        out = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=30).stdout
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
         return []
 
     commits: list[dict] = []

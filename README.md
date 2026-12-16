@@ -4,7 +4,6 @@ Generates short, pasteable daily timesheet briefs by correlating git commit
 history with AI-assistant session transcripts (Claude Code, Codex, Copilot),
 one brief per (project, day). Days with no real work are skipped.
 
-![devbrief menu-bar app](docs/menubar.png)
 
 ## How it works
 

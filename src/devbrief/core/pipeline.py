@@ -67,6 +67,12 @@ def _gather_evidence(
     branch: str | None = None
     for name, files in sources_files.items():
         module = REGISTRY[name]
+        if hasattr(module, "extract_day"):
+            entries, source_branch = module.extract_day(files, day)
+            messages.extend(entries)
+            if branch is None:
+                branch = source_branch
+            continue
         messages.extend(module.extract_day_text(files, day))
         if branch is None and hasattr(module, "dominant_branch"):
             branch = module.dominant_branch(files, day)
@@ -100,7 +106,6 @@ def generate_brief_for_project(
 
     log_writer.append(repo_root, day, text)
     checkpoint.mark(repo_root, day, status="generated", commit_count=len(commits), message_count=len(messages))
-    log_writer.prune_older_than(RETENTION_DAYS)
     return {
         "repo_root": repo_root, "date": day.isoformat(), "status": "generated",
         "commit_count": len(commits), "message_count": len(messages), "text": text,
@@ -134,10 +139,12 @@ def preview_brief_for_project(
 
 def run_daily(day: date | None = None, project: str | None = None) -> list[dict]:
     day = day or today_local()
-    return [
+    results = [
         generate_brief_for_project(repo_root, day, sources_files)
         for repo_root, sources_files in _resolve_projects(project).items()
     ]
+    log_writer.prune_older_than(RETENTION_DAYS)
+    return results
 
 
 def run_catchup(project: str | None = None, days: int = CATCHUP_DAYS) -> list[dict]:
@@ -146,11 +153,13 @@ def run_catchup(project: str | None = None, days: int = CATCHUP_DAYS) -> list[di
     Days already finished in the checkpoint are skipped cheaply."""
     today = today_local()
     projects = _resolve_projects(project)
-    return [
+    results = [
         generate_brief_for_project(repo_root, today - timedelta(days=offset), sources_files)
         for offset in range(days - 1, -1, -1)
         for repo_root, sources_files in projects.items()
     ]
+    log_writer.prune_older_than(RETENTION_DAYS)
+    return results
 
 
 def preview_daily(day: date | None = None, project: str | None = None) -> list[dict]:

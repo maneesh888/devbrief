@@ -9,3 +9,4 @@ NAME = "claude_code"
 discover_projects = discovery.discover_projects
 extract_day_text = transcripts.extract_day_text
 dominant_branch = transcripts.dominant_branch
+extract_day = transcripts.extract_day

@@ -27,6 +27,22 @@ enum DevBriefCLI {
             ?? candidateBinPaths[0]
     }
 
+    /// Reads stderr on a background queue and stdout on the current thread,
+    /// then waits for exit, so neither pipe can fill up and block the child.
+    static func drain(_ process: Process, _ outPipe: Pipe, _ errPipe: Pipe) -> (Data, Data) {
+        var errData = Data()
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global().async {
+            errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            group.leave()
+        }
+        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+        group.wait()
+        process.waitUntilExit()
+        return (outData, errData)
+    }
+
     @discardableResult
     private static func run(_ args: [String]) throws -> String {
         let process = Process()
@@ -43,10 +59,7 @@ enum DevBriefCLI {
         } catch {
             throw DevBriefCLIError.binaryNotFound
         }
-        process.waitUntilExit()
-
-        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        let (outData, errData) = drain(process, outPipe, errPipe)
         let out = String(data: outData, encoding: .utf8) ?? ""
         let err = String(data: errData, encoding: .utf8) ?? ""
 
@@ -82,7 +95,10 @@ enum DevBriefCLI {
 
     /// Parses `devbrief sources list`'s "[x] name" / "[ ] name" lines.
     static func listSources() throws -> [String: Bool] {
-        let output = try run(["sources", "list"])
+        try parseSources(try run(["sources", "list"]))
+    }
+
+    static func parseSources(_ output: String) -> [String: Bool] {
         var result: [String: Bool] = [:]
         for rawLine in output.split(separator: "\n") {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
@@ -104,18 +120,18 @@ enum DevBriefCLI {
 
     /// Parses devbrief's plain-text `log` output:
     /// "=== 2026-10-16 | project | /full/repo/path ===\n<text>\n\n"
-    private static func parseLogOutput(_ output: String) -> [LogEntry] {
+    static func parseLogOutput(_ output: String) -> [LogEntry] {
         var entries: [LogEntry] = []
         let lines = output.components(separatedBy: "\n")
         var i = 0
         while i < lines.count {
             let line = lines[i]
-            if line.hasPrefix("=== "), line.hasSuffix(" ===") {
+            if isHeader(line) {
                 let inner = line.dropFirst(4).dropLast(4)
                 let parts = inner.components(separatedBy: " | ")
                 i += 1
                 var textLines: [String] = []
-                while i < lines.count, !lines[i].isEmpty {
+                while i < lines.count, !isHeader(lines[i]) {
                     textLines.append(lines[i])
                     i += 1
                 }
@@ -123,6 +139,7 @@ enum DevBriefCLI {
                     entries.append(LogEntry(
                         date: parts[0], project: parts[1], repoRoot: parts[2],
                         text: textLines.joined(separator: "\n")
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
                     ))
                 }
             } else {
@@ -130,5 +147,9 @@ enum DevBriefCLI {
             }
         }
         return entries
+    }
+
+    private static func isHeader(_ line: String) -> Bool {
+        line.hasPrefix("=== ") && line.hasSuffix(" ===")
     }
 }

@@ -15,6 +15,7 @@ def test_summarize_builds_prompt_and_invokes_claude_cli(monkeypatch):
 
     def fake_run(cmd, **kwargs):
         captured["cmd"] = cmd
+        captured["input"] = kwargs.get("input")
         return subprocess.CompletedProcess(cmd, 0, stdout=_claude_result("Worked on X today.\n"), stderr="")
 
     monkeypatch.setattr(summarizer.subprocess, "run", fake_run)
@@ -27,7 +28,8 @@ def test_summarize_builds_prompt_and_invokes_claude_cli(monkeypatch):
     assert cmd[0] == "/fake/bin/claude"
     assert "-p" in cmd
     assert cmd[cmd.index("--output-format") + 1] == "json"
-    prompt = cmd[cmd.index("-p") + 1]
+    assert cmd[-1] != "my-repo"
+    prompt = captured["input"]
     assert "my-repo" in prompt
     assert "did a thing" in prompt
     assert "worked on X" in prompt
@@ -38,6 +40,7 @@ def test_summarize_includes_branch_when_given(monkeypatch):
 
     def fake_run(cmd, **kwargs):
         captured["cmd"] = cmd
+        captured["input"] = kwargs.get("input")
         return subprocess.CompletedProcess(cmd, 0, stdout=_claude_result("ok"), stderr="")
 
     monkeypatch.setattr(summarizer.subprocess, "run", fake_run)
@@ -45,7 +48,7 @@ def test_summarize_includes_branch_when_given(monkeypatch):
 
     summarizer.summarize("my-repo", [], [], branch="feature/agentic_workflow")
 
-    prompt = captured["cmd"][captured["cmd"].index("-p") + 1]
+    prompt = captured["input"]
     assert "feature/agentic_workflow" in prompt
 
 
@@ -54,6 +57,7 @@ def test_summarize_omits_branch_line_when_none(monkeypatch):
 
     def fake_run(cmd, **kwargs):
         captured["cmd"] = cmd
+        captured["input"] = kwargs.get("input")
         return subprocess.CompletedProcess(cmd, 0, stdout=_claude_result("ok"), stderr="")
 
     monkeypatch.setattr(summarizer.subprocess, "run", fake_run)
@@ -61,7 +65,7 @@ def test_summarize_omits_branch_line_when_none(monkeypatch):
 
     summarizer.summarize("my-repo", [], [])
 
-    prompt = captured["cmd"][captured["cmd"].index("-p") + 1]
+    prompt = captured["input"]
     assert "Branch:" not in prompt
 
 
@@ -156,13 +160,14 @@ def test_summarize_uses_overridden_prompt(tmp_path, monkeypatch):
 
     def fake_run(cmd, **kwargs):
         captured["cmd"] = cmd
+        captured["input"] = kwargs.get("input")
         return subprocess.CompletedProcess(cmd, 0, stdout=_claude_result("ok"), stderr="")
 
     monkeypatch.setattr(summarizer.subprocess, "run", fake_run)
     monkeypatch.setattr(summarizer, "_resolve_claude_bin", lambda: "/fake/bin/claude")
 
     summarizer.summarize("my-repo", [], [])
-    prompt = captured["cmd"][captured["cmd"].index("-p") + 1]
+    prompt = captured["input"]
     assert prompt.startswith("Custom prompt text.")
 
 
@@ -199,6 +204,7 @@ def test_summarize_falls_back_to_codex_when_claude_missing(monkeypatch):
 
     def fake_run(cmd, **kwargs):
         captured["cmd"] = cmd
+        captured["input"] = kwargs.get("input")
         out_path = cmd[cmd.index("-o") + 1]
         with open(out_path, "w") as f:
             f.write("- Did X.\n")
@@ -213,7 +219,8 @@ def test_summarize_falls_back_to_codex_when_claude_missing(monkeypatch):
     assert text == "- Did X."
     cmd = captured["cmd"]
     assert cmd[:2] == ["/fake/bin/codex", "exec"]
-    assert "did a thing" in cmd[-1]
+    assert cmd[-1] == "-"
+    assert "did a thing" in captured["input"]
 
 
 def test_summarize_codex_no_work_marker_returns_empty(monkeypatch):
@@ -458,7 +465,7 @@ def _capture_prompt(monkeypatch):
     captured = {}
 
     def fake_run(cmd, **kwargs):
-        captured["prompt"] = cmd[cmd.index("-p") + 1]
+        captured["prompt"] = kwargs["input"]
         return subprocess.CompletedProcess(cmd, 0, stdout=_claude_result("- Did work."), stderr="")
 
     monkeypatch.setattr(summarizer.subprocess, "run", fake_run)

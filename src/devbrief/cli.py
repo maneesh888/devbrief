@@ -6,8 +6,15 @@ from pathlib import Path
 from devbrief.core import log_writer, pipeline, source_config, summarizer
 
 
+def _iso_date(value: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid date {value!r}, expected YYYY-MM-DD") from None
+
+
 def _cmd_generate(args) -> int:
-    day = date.fromisoformat(args.date) if args.date else pipeline.today_local()
+    day = args.date or pipeline.today_local()
     if args.preview:
         return _cmd_generate_preview(args, day)
     try:
@@ -39,20 +46,22 @@ def _cmd_generate_preview(args, day: date) -> int:
     except Exception as e:
         print(f"devbrief: orchestration failed: {e}", file=sys.stderr)
         return 1
+    failed = False
     for r in results:
         if r["status"] != "previewed":
-            print(f"{r['repo_root']}: {r['status']}", file=sys.stderr)
+            detail = f": {r['error']}" if r["status"] == "error" and r.get("error") else ""
+            print(f"{r['repo_root']}: {r['status']}{detail}", file=sys.stderr)
+            failed = failed or r["status"] == "error"
             continue
         repo_name = Path(r["repo_root"]).name
         print(f"=== {r['date']} | {repo_name} | {r['repo_root']} ===")
         print(r["text"])
         print()
-    return 0
+    return 1 if failed else 0
 
 
 def _cmd_log(args) -> int:
-    since = date.fromisoformat(args.since) if args.since else None
-    entries = log_writer.read_filtered(project=args.project or None, since=since, limit=args.limit)
+    entries = log_writer.read_filtered(project=args.project or None, since=args.since, limit=args.limit)
     if not entries:
         print("(no entries)")
         return 0
@@ -106,14 +115,14 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_generate = sub.add_parser("generate", help="Generate briefs for the last 7 days not yet done (or a given --date)")
-    p_generate.add_argument("--date", default="", help="YYYY-MM-DD, defaults to today (local time)")
+    p_generate.add_argument("--date", type=_iso_date, default=None, help="YYYY-MM-DD, defaults to today (local time)")
     p_generate.add_argument("--project", default="", help="Absolute repo path or basename; empty = all discovered projects")
     p_generate.add_argument("--preview", action="store_true", help="Dry run: print the brief(s) without saving to the log or checkpoint")
     p_generate.set_defaults(func=_cmd_generate)
 
     p_log = sub.add_parser("log", help="View recent entries")
     p_log.add_argument("--project", default="")
-    p_log.add_argument("--since", default="", help="YYYY-MM-DD")
+    p_log.add_argument("--since", type=_iso_date, default=None, help="YYYY-MM-DD")
     p_log.add_argument("--limit", type=int, default=30)
     p_log.set_defaults(func=_cmd_log)
 

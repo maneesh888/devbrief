@@ -64,49 +64,50 @@ def extract_day_text(jsonl_files: list[Path], day: date) -> list[dict]:
 
     for f in jsonl_files:
         try:
-            lines = f.open().readlines()
+            fh = f.open()
         except OSError:
             continue
-        for raw in lines:
-            raw = raw.strip()
-            if not raw:
-                continue
-            try:
-                d = json.loads(raw)
-            except json.JSONDecodeError:
-                continue
+        with fh:
+            for raw in fh:
+                raw = raw.strip()
+                if not raw:
+                    continue
+                try:
+                    d = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
 
-            if d.get("type") != "response_item":
-                continue
-            payload = d.get("payload", {})
-            if payload.get("type") != "message" or payload.get("role") != "user":
-                continue
+                if d.get("type") != "response_item":
+                    continue
+                payload = d.get("payload", {})
+                if payload.get("type") != "message" or payload.get("role") != "user":
+                    continue
 
-            ts = d.get("timestamp")
-            if not ts:
-                continue
-            try:
-                local_dt = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone()
-            except ValueError:
-                continue
-            if local_dt.date() != day:
-                continue
+                ts = d.get("timestamp")
+                if not ts:
+                    continue
+                try:
+                    local_dt = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone()
+                except ValueError:
+                    continue
+                if local_dt.date() != day:
+                    continue
 
-            content = payload.get("content")
-            if not isinstance(content, list):
-                continue
-            text = " ".join(
-                block.get("text", "")
-                for block in content
-                if isinstance(block, dict) and block.get("type") == "input_text" and block.get("text")
-            ).strip()
+                content = payload.get("content")
+                if not isinstance(content, list):
+                    continue
+                text = " ".join(
+                    block.get("text", "")
+                    for block in content
+                    if isinstance(block, dict) and block.get("type") == "input_text" and block.get("text")
+                ).strip()
 
-            msg_id = payload.get("id")
-            if not text or (msg_id and msg_id in seen_ids) or text.startswith(_BOILERPLATE_PREFIXES):
-                continue
-            if msg_id:
-                seen_ids.add(msg_id)
-            entries.append({"time": local_dt, "text": text})
+                msg_id = payload.get("id")
+                if not text or (msg_id and msg_id in seen_ids) or text.startswith(_BOILERPLATE_PREFIXES):
+                    continue
+                if msg_id:
+                    seen_ids.add(msg_id)
+                entries.append({"time": local_dt, "text": text})
 
     entries.sort(key=lambda e: e["time"])
     return entries

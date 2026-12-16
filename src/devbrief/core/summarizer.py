@@ -229,9 +229,9 @@ def summarize(repo_name: str, commits: list[dict], messages: list[dict], branch:
 
 def _run_claude(claude_bin: str, prompt: str) -> str:
     result = subprocess.run(
-        [claude_bin, "-p", prompt, "--model", MODEL, "--output-format", "json"],
+        [claude_bin, "-p", "--model", MODEL, "--output-format", "json"],
         capture_output=True, text=True, timeout=TIMEOUT_SECONDS,
-        stdin=subprocess.DEVNULL,
+        input=prompt,  # via stdin: keeps private evidence out of argv/ps
         cwd=str(Path.home()),  # neutral cwd: avoids picking up any particular project's CLAUDE.md/MCP config
         env=_build_env(),
     )
@@ -261,9 +261,9 @@ def _run_codex(codex_bin: str, prompt: str) -> str:
         out_path = Path(tmp) / "last_message.txt"
         result = subprocess.run(
             [codex_bin, "exec", "--skip-git-repo-check", "--ephemeral",
-             "-s", "read-only", "-o", str(out_path), prompt],
+             "-s", "read-only", "-o", str(out_path), "-"],  # "-" = read prompt from stdin
             capture_output=True, text=True, timeout=TIMEOUT_SECONDS * 2,
-            stdin=subprocess.DEVNULL,
+            input=prompt,
             cwd=str(Path.home()), env=_build_env(),
         )
         if result.returncode != 0:
@@ -276,7 +276,10 @@ def _run_codex(codex_bin: str, prompt: str) -> str:
 
 
 def _run_copilot(copilot_bin: str, prompt: str) -> str:
-    """Generate text without exposing filesystem or command tools to Copilot."""
+    """Generate text without exposing filesystem or command tools to Copilot.
+
+    The prompt stays in argv: `copilot --help` documents piped stdin only as
+    extra *context* alongside -p, not as the prompt itself."""
     result = subprocess.run(
         [copilot_bin, "-p", prompt, "--silent", "--stream", "off",
          "--available-tools=", "--no-custom-instructions", "--disable-builtin-mcps",
