@@ -4,6 +4,8 @@ Generates short, pasteable daily timesheet briefs by correlating git commit
 history with AI-assistant session transcripts (Claude Code, Codex, Copilot),
 one brief per (project, day). Days with no real work are skipped.
 
+<img src="docs/menubar.png" alt="devbrief menu-bar app" width="320">
+
 
 ## How it works
 
@@ -91,9 +93,9 @@ launchd often fires a missed job right after wake, before Wi-Fi is back.
 ```bash
 sed "s|__HOME__|$HOME|g" launchd/com.maneesh.devbrief.daily.plist \
   > ~/Library/LaunchAgents/com.maneesh.devbrief.daily.plist
-launchctl load ~/Library/LaunchAgents/com.maneesh.devbrief.daily.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.maneesh.devbrief.daily.plist
 # to test immediately instead of waiting for 19:00:
-launchctl start com.maneesh.devbrief.daily
+launchctl kickstart gui/$(id -u)/com.maneesh.devbrief.daily
 ```
 
 Edit the `Hour`/`Minute` in the plist before installing it if 19:00 local isn't
