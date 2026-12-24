@@ -122,6 +122,14 @@ right-click the app and choose **Open** (or run `xattr -dr com.apple.quarantine
 /Applications/DevBriefMenuBar.app`). The app expects the CLI at
 `~/.local/bin/devbrief` (see Setup) or at `$DEVBRIEF_BIN`.
 
+Only one instance runs at a time: a second copy (e.g. one opened from the
+unzipped download while another is in `/Applications`) quits immediately.
+
+Because the build is ad-hoc signed, macOS may ask for folder access (Documents,
+Desktop, Downloads) again after an update or when the app is run from a
+different location. Always run it from `/Applications`, or grant the app
+**Full Disk Access** once in System Settings → Privacy & Security.
+
 To build it yourself: open `DevBriefMenuBar/DevBriefMenuBar.xcodeproj` in
 Xcode and run the `DevBriefMenuBar` scheme.
 
@@ -146,6 +154,14 @@ Xcode and run the `DevBriefMenuBar` scheme.
 .venv/bin/pytest -m "not integration"  # isolated unit + pipeline tests (provider CLIs are mocked)
 .venv/bin/pytest -m integration   # also reads REAL ~/.claude/projects state
 ```
+
+## Versioning
+
+- Patch (`0.1.x`): fixes and small tweaks.
+- Minor (`0.x.0`): a real new feature.
+- Major: reserved for a stable `1.0` or breaking changes.
+
+Keep `pyproject.toml` and the Xcode `MARKETING_VERSION` in sync.
 
 ### Custom summary prompt
 
