@@ -1,7 +1,7 @@
 # devbrief – instructions for AI assistants
 
 Generates daily timesheet briefs per (project, day) by correlating git commits
-with AI-assistant session transcripts (Claude Code, Codex, Copilot). See
+with AI-assistant session transcripts (Claude Code, Codex, Copilot, OpenCode). See
 `README.md` for full behavior.
 
 ## Layout

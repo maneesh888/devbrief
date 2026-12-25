@@ -1,7 +1,7 @@
 # devbrief
 
 Generates short, pasteable daily timesheet briefs by correlating git commit
-history with AI-assistant session transcripts (Claude Code, Codex, Copilot),
+history with AI-assistant session transcripts (Claude Code, Codex, Copilot, OpenCode),
 one brief per (project, day). Days with no real work are skipped.
 
 <img src="docs/menubar.png" alt="devbrief menu-bar app" width="320">
@@ -11,8 +11,9 @@ one brief per (project, day). Days with no real work are skipped.
 
 - **Project discovery**: every session transcript from an enabled source
   (Claude Code under `~/.claude/projects/*/*.jsonl`, Codex, and Copilot —
-  both VS Code Copilot Chat and Copilot CLI under `~/.copilot/session-state`)
-  carries a working directory. Any directory whose nearest ancestor contains a
+  both VS Code Copilot Chat and Copilot CLI under `~/.copilot/session-state`,
+  and OpenCode from its SQLite database at `~/.local/share/opencode/opencode.db`,
+  read-only; sub-agent sessions are ignored) carries a working directory. Any directory whose nearest ancestor contains a
   `.git` entry is treated as a tracked project — no manual config list. Linked
   git worktrees (e.g. agent worktrees) count toward their main repository.
   Sources can be switched on or off individually (see `devbrief sources` below).
@@ -111,7 +112,7 @@ the right time.
   the log or checkpoint.
 - **Daily automatic run** toggle for the `launchd` job.
 - **Launch at login** toggle.
-- **Sources** menu to turn Claude Code, Codex and Copilot tracking on or off.
+- **Sources** menu to turn Claude Code, Codex, Copilot and OpenCode tracking on or off.
 - **Recent entries**: a fixed-height, scrollable list grouped by day.
 - **Open Log File**, **Edit Prompt…** (in-app editor for the summary prompt),
   **Clear All Data**, and **Quit**.
@@ -143,7 +144,7 @@ Xcode and run the `DevBriefMenuBar` scheme.
 .venv/bin/devbrief log --project my-app --since 2026-10-01
 .venv/bin/devbrief projects                        # list tracked projects
 .venv/bin/devbrief sources list                    # which AI tools are read
-.venv/bin/devbrief sources set codex off           # claude_code | codex | copilot
+.venv/bin/devbrief sources set codex off           # claude_code | codex | copilot | opencode
 .venv/bin/devbrief prompt                          # print the built-in summary prompt
 .venv/bin/devbrief clear                           # wipe log + checkpoint (asks to confirm)
 ```

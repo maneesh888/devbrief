@@ -17,11 +17,12 @@ struct MenuContentView: View {
 
     private static let entriesHeight: CGFloat = 150
     private static let entriesShown = 3
-    private static let sourceOrder = ["claude_code", "codex", "copilot"]
+    private static let sourceOrder = ["claude_code", "codex", "copilot", "opencode"]
     private static let sourceDisplayNames = [
         "claude_code": "Claude Code",
         "codex": "Codex",
         "copilot": "Copilot",
+        "opencode": "OpenCode",
     ]
 
     private static let isoFormatter: DateFormatter = {

@@ -32,7 +32,7 @@ def test_set_enabled_rejects_unknown_source(monkeypatch, tmp_path):
 def test_enabled_names_lists_only_enabled(monkeypatch, tmp_path):
     _patch_path(monkeypatch, tmp_path)
     source_config.set_enabled("codex", False)
-    assert sorted(source_config.enabled_names()) == ["claude_code", "copilot"]
+    assert sorted(source_config.enabled_names()) == ["claude_code", "copilot", "opencode"]
 
 
 def test_load_ignores_unknown_keys_and_fills_missing(monkeypatch, tmp_path):
@@ -41,7 +41,7 @@ def test_load_ignores_unknown_keys_and_fills_missing(monkeypatch, tmp_path):
     source_config.SOURCES_PATH.write_text('{"codex": false, "something_else": true}')
 
     data = source_config.load()
-    assert data == {"claude_code": True, "codex": False, "copilot": True}
+    assert data == {"claude_code": True, "codex": False, "copilot": True, "opencode": True}
 
 
 def test_load_falls_back_to_defaults_on_corrupt_file(monkeypatch, tmp_path):

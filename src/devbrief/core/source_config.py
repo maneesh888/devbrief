@@ -4,7 +4,7 @@ import sys
 
 from devbrief.core.config import SOURCES_PATH
 
-DEFAULT_SOURCES = {"claude_code": True, "codex": True, "copilot": True}
+DEFAULT_SOURCES = {"claude_code": True, "codex": True, "copilot": True, "opencode": True}
 
 
 def load() -> dict[str, bool]:
