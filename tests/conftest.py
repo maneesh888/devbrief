@@ -11,6 +11,12 @@ def _reset_provider_order(monkeypatch):
     monkeypatch.setattr(summarizer, "_provider_order", list(summarizer.PROVIDERS))
 
 
+@pytest.fixture(autouse=True)
+def _isolate_provider_workdir(monkeypatch, tmp_path_factory):
+    from devbrief.core import config
+    monkeypatch.setattr(config, "WORKDIR", tmp_path_factory.mktemp("workdir"))
+
+
 def _git(repo: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 

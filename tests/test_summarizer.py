@@ -1,5 +1,7 @@
 import json
 import subprocess
+from pathlib import Path
+
 import pytest
 
 from devbrief.core import summarizer
@@ -499,3 +501,21 @@ def test_prompt_samples_messages_across_whole_day(monkeypatch):
     assert prompt.count("msg-") == summarizer.MAX_MESSAGES
     assert "- 08:00 msg-000" in prompt
     assert "msg-19" in prompt  # evening messages are no longer cut off
+
+
+@pytest.mark.parametrize("provider", ["claude", "codex", "copilot"])
+def test_providers_run_in_neutral_workdir_not_home(monkeypatch, provider):
+    captured = {}
+
+    def fake_run(cmd, **kwargs):
+        captured.update(kwargs)
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="stop")
+
+    monkeypatch.setattr(summarizer.subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError):
+        getattr(summarizer, f"_run_{provider}")(f"/fake/{provider}", "evidence")
+
+    cwd = Path(captured["cwd"])
+    assert cwd == summarizer.config.WORKDIR
+    assert cwd.is_dir() and cwd != Path.home()
+    assert list(cwd.iterdir()) == []

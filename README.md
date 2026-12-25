@@ -126,6 +126,10 @@ right-click the app and choose **Open** (or run `xattr -dr com.apple.quarantine
 Only one instance runs at a time: a second copy (e.g. one opened from the
 unzipped download while another is in `/Applications`) quits immediately.
 
+The AI provider CLIs are run from an empty folder, `~/.devbrief/workdir`,
+rather than your home folder, so they don't wander into protected folders
+(Music, OneDrive...) and trigger permission prompts.
+
 Because the build is ad-hoc signed, macOS may ask for folder access (Documents,
 Desktop, Downloads) again after an update or when the app is run from a
 different location. Always run it from `/Applications`, or grant the app

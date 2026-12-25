@@ -129,6 +129,15 @@ def _first_executable(paths: list[Path]) -> str | None:
     return next((str(path) for path in paths if path.is_file() and os.access(path, os.X_OK)), None)
 
 
+def _workdir() -> str:
+    """Empty, stable cwd for the provider CLIs. They inspect their working
+    directory, and from $HOME that walks into protected folders (Music,
+    OneDrive...), triggering macOS permission prompts. Stable so Claude keeps
+    reusing a single project folder under ~/.claude/projects."""
+    config.WORKDIR.mkdir(parents=True, exist_ok=True)
+    return str(config.WORKDIR)
+
+
 def _build_env() -> dict:
     """`claude` reports "Not logged in" if $USER is missing — even with a
     valid stored login — and launchd jobs aren't guaranteed to set it. Fill
@@ -232,7 +241,7 @@ def _run_claude(claude_bin: str, prompt: str) -> str:
         [claude_bin, "-p", "--model", MODEL, "--output-format", "json"],
         capture_output=True, text=True, timeout=TIMEOUT_SECONDS,
         input=prompt,  # via stdin: keeps private evidence out of argv/ps
-        cwd=str(Path.home()),  # neutral cwd: avoids picking up any particular project's CLAUDE.md/MCP config
+        cwd=_workdir(),  # neutral cwd: avoids picking up any particular project's CLAUDE.md/MCP config
         env=_build_env(),
     )
     if result.returncode != 0:
@@ -264,7 +273,7 @@ def _run_codex(codex_bin: str, prompt: str) -> str:
              "-s", "read-only", "-o", str(out_path), "-"],  # "-" = read prompt from stdin
             capture_output=True, text=True, timeout=TIMEOUT_SECONDS * 2,
             input=prompt,
-            cwd=str(Path.home()), env=_build_env(),
+            cwd=_workdir(), env=_build_env(),
         )
         if result.returncode != 0:
             detail = result.stderr.strip() or result.stdout.strip()
@@ -286,7 +295,7 @@ def _run_copilot(copilot_bin: str, prompt: str) -> str:
          "--no-ask-user", "--no-color"],
         capture_output=True, text=True, timeout=TIMEOUT_SECONDS * 2,
         stdin=subprocess.DEVNULL,
-        cwd=str(Path.home()), env=_build_env(),
+        cwd=_workdir(), env=_build_env(),
     )
     if result.returncode != 0:
         detail = result.stderr.strip() or result.stdout.strip()
